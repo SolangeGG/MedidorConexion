@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,9 +42,13 @@ import com.tfi.medidorconexion.ui.theme.Marino
 import com.tfi.medidorconexion.ui.theme.MedidorConexionTheme
 import com.tfi.medidorconexion.ui.theme.NaranjaMarca
 import com.tfi.medidorconexion.ui.theme.TurquesaMarca
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+    // Sobrevive al giro del celular y a los cambios de pantalla, así una medición en curso no se corta
+    private val medidor: MedidorViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -60,6 +65,14 @@ class MainActivity : ComponentActivity() {
 
                 // El historial se lee una sola vez y lo comparten Historial y Gráficos
                 val (historial, recargarHistorial) = cargarHistorial()
+
+                // Hay una medición nueva en el servidor: el historial y los gráficos se vuelven a leer
+                LaunchedEffect(medidor.guardadas) {
+                    if (medidor.guardadas > 0) recargarHistorial()
+                }
+                LaunchedEffect(medidor.resultado) {
+                    medidor.resultado?.calidad?.let { calidad = it }
+                }
 
                 // Al abrir se ve un momento la bienvenida y después el menú de inicio
                 var bienvenida by rememberSaveable { mutableStateOf(true) }
@@ -109,9 +122,7 @@ class MainActivity : ComponentActivity() {
                                         onMedir = { inicio = 2 }
                                     )
                                     1 -> PantallaDetectar(modifier, calidad, { calidad = it }) { inicio = 0 }
-                                    else -> PantallaMedir(modifier, calidad, { calidad = it }, recargarHistorial) {
-                                        inicio = 0
-                                    }
+                                    else -> PantallaMedir(medidor, modifier, calidad) { inicio = 0 }
                                 }
                                 1 -> PantallaHistorial(historial, recargarHistorial, modifier, calidad)
                                 else -> PantallaGraficos(historial, recargarHistorial, modifier, calidad)
@@ -152,7 +163,9 @@ data class ResultadoMedicion(
     val velocidades: Velocidades? = null,
     val tipoConexion: String = "",
     val calidad: Calidad? = null,
-    val senalDbm: Int? = null
+    val senalDbm: Int? = null,
+    // La medición hecha que todavía no se pudo enviar al servidor
+    val sinGuardar: MedicionEnvio? = null
 )
 
 // Recorre el procedimiento completo (conexión, contexto, ping, descarga, subida, envío)
@@ -162,7 +175,7 @@ suspend fun medirYEnviar(
     informar: (String) -> Unit
 ): ResultadoMedicion {
     informar("Detectando la conexión...")
-    val red = leerDatosRed(context)
+    val red = leerRed(context)
     if (red.tipoConexion != "WIFI" && red.tipoConexion != "MOVIL") {
         return ResultadoMedicion(
             mensaje = "No se puede medir sin Wi-Fi ni datos móviles.",
@@ -174,38 +187,61 @@ suspend fun medirYEnviar(
     val datos = datosExtraidos(red, contexto)
     val senal = if (red.tipoConexion == "WIFI") red.rssiDbm else red.rsrpDbm
     val calidad = calidadSenal(red.tipoConexion, senal)
+    // Resultado sin velocidades, que se completa según cómo termine
+    val base = ResultadoMedicion(
+        mensaje = "",
+        datos = datos,
+        tipoConexion = red.tipoConexion,
+        calidad = calidad,
+        senalDbm = senal
+    )
     // Mientras se mide solo se informa en qué etapa va; los resultados se muestran al terminar
-    return try {
+    val medicion = try {
         informar("Paso 1 de 4: midiendo el ping...")
         val ping = medirPing()
         informar("Paso 2 de 4: midiendo la descarga (unos 10 s)...")
         val descarga = medirDescarga()
         informar("Paso 3 de 4: midiendo la subida (unos 10 s)...")
         val subida = medirSubida()
-        informar("Paso 4 de 4: enviando los resultados al servidor...")
+        // Si durante las pruebas se cambió de red, los resultados mezclan dos conexiones y no se guardan
+        if (cambioLaConexion(red, leerRed(context))) {
+            return base.copy(
+                mensaje = "La conexión cambió durante la medición, por eso no se guardó. Probá de nuevo.",
+                exito = false
+            )
+        }
         // La distancia al router no se ingresa: se estima con el RSSI
         val distanciaM = distanciaEstimadaM(red.rssiDbm, red.banda)
-        enviarMedicion(red, contexto, ping, descarga, subida, distanciaM, idDelDispositivo(context))
-        ResultadoMedicion(
-            mensaje = "Medición guardada en el servidor",
-            datos = datos,
-            velocidades = Velocidades(descarga, subida, ping.promedioMs, ping.jitterMs),
-            tipoConexion = red.tipoConexion,
-            calidad = calidad,
-            senalDbm = senal
-        )
+        crearMedicion(red, contexto, ping, descarga, subida, distanciaM, idDelDispositivo(context))
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
-        ResultadoMedicion(
-            mensaje = "No se pudo completar la medición: ${e.message}\n" +
-                "(¿está el servidor andando y bien configurada la URL en Servidor.kt?)",
-            exito = false,
-            datos = datos,
-            tipoConexion = red.tipoConexion,
-            calidad = calidad,
-            senalDbm = senal
+        return base.copy(
+            mensaje = "No se pudo completar la medición: ${e.message}\nRevisá tu conexión y probá de nuevo.",
+            exito = false
         )
     }
+    informar("Paso 4 de 4: enviando los resultados al servidor...")
+    val medido = base.copy(
+        velocidades = Velocidades(medicion.descargaMbps, medicion.subidaMbps, medicion.pingMs, medicion.jitterMs)
+    )
+    return guardar(medido, medicion)
 }
+
+// Envía la medición al servidor. Si falla, los resultados se muestran igual y quedan pendientes de guardar
+suspend fun guardar(resultado: ResultadoMedicion, medicion: MedicionEnvio): ResultadoMedicion =
+    try {
+        guardarMedicion(medicion)
+        resultado.copy(mensaje = "Medición guardada en el servidor", exito = true, sinGuardar = null)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        resultado.copy(
+            mensaje = "Se midió, pero no se pudo guardar en el servidor: ${e.message}",
+            exito = false,
+            sinGuardar = medicion
+        )
+    }
 
 // Resultado: mensaje, condición de la conexión, velocímetros, ping y jitter, y los datos en fichas.
 // Sin velocidades (Detectar) se muestran solo la condición y los datos de la conexión y del dispositivo.

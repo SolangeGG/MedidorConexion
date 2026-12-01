@@ -25,6 +25,9 @@ fun calcularPromedios(mediciones: List<MedicionEnvio>): Promedios? {
     )
 }
 
+// "1 medición" o "3 mediciones", según la cantidad
+fun contarMediciones(cantidad: Int): String = if (cantidad == 1) "1 medición" else "$cantidad mediciones"
+
 // Resumen de todas las mediciones: cantidad, promedios, señal Wi-Fi promedio y los mejores valores
 fun resumenDeMediciones(mediciones: List<MedicionEnvio>): List<DatoVisual> {
     val p = calcularPromedios(mediciones) ?: return emptyList()
@@ -112,6 +115,8 @@ fun datosExtraidos(red: DatosRed, contexto: ContextoMedicion?): List<DatoVisual>
             datos += DatoVisual("〰", "Frecuencia", red.frecuenciaMhz?.let { "$it MHz" } ?: "?")
             datos += DatoVisual("📉", "Señal", red.rssiDbm?.let { "$it dBm" } ?: "No disponible")
             datos += DatoVisual("🔗", "Velocidad de enlace", red.velocidadEnlaceMbps?.let { "$it Mbps" } ?: "No disponible")
+            val distancia = distanciaEstimadaM(red.rssiDbm, red.banda)
+            datos += DatoVisual("📏", "Distancia estimada al router", distancia?.let { "%.1f m".format(it) } ?: "No disponible")
         }
         "MOVIL" -> {
             datos += DatoVisual("🌐", "Conexión", "Datos móviles")

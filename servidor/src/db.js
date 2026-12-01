@@ -23,4 +23,8 @@ types.setTypeParser(types.builtins.NUMERIC, parseFloat);
 
 const pool = new Pool(configuracion());
 
+// La base puede cortar una conexión que está sin uso. Sin esto, ese aviso detiene todo el servidor;
+// con esto se registra y el grupo abre una conexión nueva en la próxima consulta
+pool.on('error', (e) => console.error('Se cortó una conexión con la base de datos:', e.message));
+
 module.exports = { pool, configuracion };

@@ -18,7 +18,11 @@ API REST en Node.js + Express con PostgreSQL. Es el otro extremo de las pruebas 
 | GET | `/descarga?segundos=12` | Flujo de bytes aleatorios (máx. 30 s). La app cuenta bytes y corta al terminar. |
 | POST | `/subida` | Recibe y descarta el cuerpo. Responde `{"bytes_recibidos": N}`. |
 | POST | `/mediciones` | Guarda una medición (JSON de abajo). Responde 201 con la fila guardada. |
-| GET | `/mediciones` | Historial. Filtros: `tipo_conexion`, `banda`, `operador` (parcial), `dispositivo_id`, `desde`, `hasta`, `limite`. |
+| GET | `/mediciones` | Historial. Requiere `dispositivo_id` (o `clave`). Filtros: `tipo_conexion`, `banda`, `operador` (parcial), `desde`, `hasta`, `limite`. |
+
+Para ver o respaldar las mediciones de **todos** los celulares: definir la variable `CLAVE_ADMIN` en el servidor
+(en Render: *Environment*) y abrir `/mediciones?clave=LA_CLAVE&limite=1000`. La clave no se sube al repositorio.
+Sin esa variable, la lista completa no se entrega.
 
 ## JSON de `POST /mediciones`
 
@@ -54,7 +58,12 @@ siempre y, al leer el historial, muestra solo las mediciones con su propio ident
 
 Si la base ya existía antes de esta columna, `npm run setup-db` la agrega sin borrar nada.
 
-Errores de validación: 400 con `{"errores": [...]}`.
+Errores de validación: 400 con `{"errores": [...]}`. Se controlan tipos, largos (textos de hasta 100 caracteres) y rangos de cada número.
+
+## Límites
+
+Hasta 30 descargas y subidas a la vez (429 si se supera), descargas de hasta 15 s y subidas de hasta 16 MB por
+pedido (413). Las versiones viejas de la app que suben todo en un solo envío no son compatibles.
 
 ## Despliegue en Render
 
