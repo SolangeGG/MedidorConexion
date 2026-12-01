@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -109,49 +110,57 @@ fun PantallaHistorial(
     Column(modifier = modifier.fillMaxSize()) {
         EncabezadoApp("Historial", "Las mediciones de tu dispositivo", calidad = calidad)
 
-        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FilledTonalButton(
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    onClick = recargar
-                ) { Text("🔄  Actualizar", fontWeight = FontWeight.SemiBold) }
-                OutlinedButton(
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    onClick = { mostrarFiltros = !mostrarFiltros }
-                ) { Text(if (filtro.activo) "🔎  Filtros •" else "🔎  Filtros", fontWeight = FontWeight.SemiBold) }
+        // Los botones van dentro de la lista y se desplazan con ella: con el celular horizontal,
+        // si quedaran fijos casi no se verían las mediciones
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilledTonalButton(
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        onClick = recargar
+                    ) { Text("🔄  Actualizar", fontWeight = FontWeight.SemiBold) }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        onClick = { mostrarFiltros = !mostrarFiltros }
+                    ) { Text(if (filtro.activo) "🔎  Filtros •" else "🔎  Filtros", fontWeight = FontWeight.SemiBold) }
+                }
             }
-            Text(
-                text = "Tocá una medición para ver su detalle.",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp)
-            )
+            item {
+                Text(
+                    text = "Tocá una medición para ver su detalle.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             when (val e = estado) {
-                is EstadoHistorial.Cargando -> Text("Cargando...")
-                is EstadoHistorial.Error ->
+                is EstadoHistorial.Cargando -> item { Text("Cargando...") }
+                is EstadoHistorial.Error -> item {
                     Text("No se pudo leer el historial: ${e.mensaje}\n(¿está el servidor andando?)")
+                }
                 is EstadoHistorial.Listo ->
                     if (e.mediciones.isEmpty()) {
-                        Text("Todavía no hay mediciones de este dispositivo.")
+                        item { Text("Todavía no hay mediciones de este dispositivo.") }
                     } else {
                         val visibles = filtrarMediciones(e.mediciones, filtro)
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (mostrarFiltros) {
-                                item { PanelFiltros(e.mediciones, filtro) { filtro = it } }
-                            }
-                            item {
-                                Text(
-                                    text = "Mostrando ${visibles.size} de ${e.mediciones.size} mediciones.",
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (visibles.isEmpty()) item { Text("No hay mediciones con esos filtros.") }
-                            items(visibles) { m -> TarjetaMedicion(m) { seleccionada = m } }
+                        if (mostrarFiltros) {
+                            item { PanelFiltros(e.mediciones, filtro) { filtro = it } }
                         }
+                        item {
+                            Text(
+                                text = "Mostrando ${visibles.size} de ${e.mediciones.size} mediciones.",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (visibles.isEmpty()) item { Text("No hay mediciones con esos filtros.") }
+                        items(visibles) { m -> TarjetaMedicion(m) { seleccionada = m } }
                     }
             }
         }

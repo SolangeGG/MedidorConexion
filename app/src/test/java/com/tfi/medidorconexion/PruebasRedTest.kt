@@ -35,6 +35,22 @@ class PruebasRedTest {
     }
 
     @Test
+    fun subida_cuentaSoloLoQueCaeEnElIntervalo() {
+        // El primer envío viaja medio antes y medio después del segundo 1: se cuenta la mitad
+        val envios = listOf(Envio(2_000_000, 0.0, 2.0), Envio(4_000_000, 2.0, 5.0))
+        // (1.000.000 + 4.000.000) bytes en 4 s = 10 Mbps
+        assertEquals(10.0, mbpsDeEnvios(envios, 1.0, 5.0), 0.001)
+        assertEquals(0.0, mbpsDeEnvios(emptyList(), 1.0, 5.0), 0.0)
+    }
+
+    @Test
+    fun subida_elBloqueSeAjustaALaVelocidad() {
+        assertEquals(512 * 1024, siguienteBloque(256 * 1024, 0.2))
+        assertEquals(128 * 1024, siguienteBloque(256 * 1024, 3.0))
+        assertEquals(256 * 1024, siguienteBloque(256 * 1024, 1.0))
+    }
+
+    @Test
     fun ping_unaSolaMuestra_jitterCero() {
         assertEquals(0.0, resumirPing(listOf(42.0)).jitterMs, 0.0)
     }
