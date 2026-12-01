@@ -112,6 +112,8 @@ fun datosExtraidos(red: DatosRed, contexto: ContextoMedicion?): List<DatoVisual>
             datos += DatoVisual("〰", "Frecuencia", red.frecuenciaMhz?.let { "$it MHz" } ?: "?")
             datos += DatoVisual("📉", "Señal", red.rssiDbm?.let { "$it dBm" } ?: "No disponible")
             datos += DatoVisual("🔗", "Velocidad de enlace", red.velocidadEnlaceMbps?.let { "$it Mbps" } ?: "No disponible")
+            val distancia = distanciaEstimadaM(red.rssiDbm, red.banda)
+            datos += DatoVisual("📏", "Distancia estimada al router", distancia?.let { "%.1f m".format(it) } ?: "No disponible")
         }
         "MOVIL" -> {
             datos += DatoVisual("🌐", "Conexión", "Datos móviles")
