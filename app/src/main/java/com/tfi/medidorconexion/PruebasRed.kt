@@ -10,6 +10,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.random.Random
@@ -43,27 +44,38 @@ fun resumirPing(muestrasMs: List<Double>): ResultadoPing {
     return ResultadoPing(muestrasMs.average(), if (jitter.isNaN()) 0.0 else jitter)
 }
 
+// Una respuesta de error (por ejemplo, el servidor caído) no es una medición: se corta la prueba
+private fun Response.exigirExito(prueba: String) {
+    if (!isSuccessful) error("El servidor respondió $code en la prueba de $prueba")
+}
+
 // 10 solicitudes breves a /ping; se mide el tiempo de ida y vuelta de cada una
-suspend fun medirPing(): ResultadoPing = withContext(Dispatchers.IO) {
-    val pedido = Request.Builder().url(Servidor.URL_BASE + "ping").build()
+suspend fun medirPing(urlBase: String = Servidor.URL_BASE): ResultadoPing = withContext(Dispatchers.IO) {
+    val pedido = Request.Builder().url(urlBase + "ping").build()
     // Solicitud de calentamiento, que no se cuenta: abrir la conexión tarda más que un ping común
     // y subiría el promedio y el jitter. Se la espera más tiempo porque un servidor gratuito que
     // estaba sin uso puede tardar cerca de un minuto en despertar
     cliente.newBuilder().readTimeout(ESPERA_DESPERTAR_SEG, TimeUnit.SECONDS).build()
-        .newCall(pedido).execute().use { it.body?.bytes() }
+        .newCall(pedido).execute().use {
+            it.exigirExito("ping")
+            it.body?.bytes()
+        }
     val muestras = mutableListOf<Double>()
     repeat(MUESTRAS_PING) {
         val inicio = System.nanoTime()
-        cliente.newCall(pedido).execute().use { it.body?.bytes() }
+        cliente.newCall(pedido).execute().use {
+            it.exigirExito("ping")
+            it.body?.bytes()
+        }
         muestras.add((System.nanoTime() - inicio) / 1_000_000.0)
     }
     resumirPing(muestras)
 }
 
 // Lee datos aleatorios de /descarga unos 10 s y devuelve Mbps (sin contar el primer segundo)
-suspend fun medirDescarga(): Double = withContext(Dispatchers.IO) {
+suspend fun medirDescarga(urlBase: String = Servidor.URL_BASE): Double = withContext(Dispatchers.IO) {
     val pedido = Request.Builder()
-        .url(Servidor.URL_BASE + "descarga?segundos=${DURACION_PRUEBA_SEG + DESCARTE_INICIAL_SEG + 2}")
+        .url(urlBase + "descarga?segundos=${DURACION_PRUEBA_SEG + DESCARTE_INICIAL_SEG + 2}")
         .build()
     val buffer = ByteArray(64 * 1024)
     var bytes = 0L
@@ -72,6 +84,7 @@ suspend fun medirDescarga(): Double = withContext(Dispatchers.IO) {
     val fin = inicio + (DESCARTE_INICIAL_SEG + DURACION_PRUEBA_SEG) * NANOS_POR_SEG.toLong()
 
     cliente.newCall(pedido).execute().use { respuesta ->
+        respuesta.exigirExito("descarga")
         val flujo = respuesta.body?.byteStream() ?: error("Respuesta vacía")
         while (true) {
             val ahora = System.nanoTime()
@@ -85,7 +98,10 @@ suspend fun medirDescarga(): Double = withContext(Dispatchers.IO) {
             }
         }
     }
-    if (inicioMedicion == 0L) 0.0 else calcularMbps(bytes, (System.nanoTime() - inicioMedicion) / NANOS_POR_SEG)
+    // Si el servidor deja de enviar mucho antes de tiempo, lo contado no representa la conexión
+    val segundos = if (inicioMedicion == 0L) 0.0 else (System.nanoTime() - inicioMedicion) / NANOS_POR_SEG
+    if (bytes == 0L || segundos < DURACION_PRUEBA_SEG / 2.0) error("La descarga se cortó antes de tiempo")
+    calcularMbps(bytes, segundos)
 }
 
 // Un envío confirmado por el servidor: cuántos bytes llegaron y entre qué segundos de la prueba viajaron

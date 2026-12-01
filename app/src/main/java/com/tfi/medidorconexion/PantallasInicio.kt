@@ -19,7 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,15 @@ import com.tfi.medidorconexion.ui.theme.Marino
 import kotlinx.coroutines.launch
 
 private val FORMA_BOTON = RoundedCornerShape(16.dp)
+
+private val PERMISOS = arrayOf(
+    Manifest.permission.ACCESS_FINE_LOCATION,
+    Manifest.permission.ACCESS_COARSE_LOCATION,
+    Manifest.permission.READ_PHONE_STATE
+)
+
+// La explicación se muestra una sola vez cada vez que se abre la app, no al volver al menú
+private var permisosExplicados = false
 
 // Una opción grande del menú de inicio: ícono, título, descripción y una flecha
 @Composable
@@ -80,17 +91,33 @@ fun PantallaInicio(
     onDetectar: () -> Unit,
     onMedir: () -> Unit
 ) {
-    // Pide los permisos de ubicación y teléfono al abrir la app
+    // Pide los permisos de ubicación y teléfono al abrir la app, explicando antes para qué se usan
+    val context = LocalContext.current
     val pedirPermisos = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
-    LaunchedEffect(Unit) {
-        pedirPermisos.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-                Manifest.permission.READ_PHONE_STATE
-            )
+    var explicarPermisos by remember {
+        mutableStateOf(!permisosExplicados && PERMISOS.any { !tienePermiso(context, it) })
+    }
+    if (explicarPermisos) {
+        fun cerrar() {
+            permisosExplicados = true
+            explicarPermisos = false
+        }
+        AlertDialog(
+            onDismissRequest = { cerrar() },
+            title = { Text("Permisos que usa la app") },
+            text = {
+                Text(
+                    "📍 Ubicación: para registrar dónde se hace cada medición y leer el nombre de la red Wi-Fi.\n\n" +
+                        "📱 Teléfono: para saber si la red móvil es 4G o 5G.\n\n" +
+                        "Si no los aceptás, la app mide igual, pero esos datos quedan como \"No disponible\"."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { cerrar(); pedirPermisos.launch(PERMISOS) }) { Text("Continuar") }
+            },
+            dismissButton = { TextButton(onClick = { cerrar() }) { Text("Ahora no") } }
         )
     }
 
@@ -140,7 +167,7 @@ fun PantallaDetectar(
     // La ubicación tarda un momento, por eso se lee "en segundo plano"
     LaunchedEffect(lecturas) {
         resultado = null
-        val red = leerDatosRed(context)
+        val red = leerRed(context)
         val contexto = leerContexto(context)
         val senal = if (red.tipoConexion == "WIFI") red.rssiDbm else red.rsrpDbm
         val condicion = calidadSenal(red.tipoConexion, senal)
@@ -199,18 +226,13 @@ fun PantallaDetectar(
 // la medición se envía al servidor. Mientras mide no se muestra ningún dato, solo el avance.
 @Composable
 fun PantallaMedir(
+    medidor: MedidorViewModel,
     modifier: Modifier = Modifier,
     calidad: Calidad? = null,
-    onCalidad: (Calidad?) -> Unit,
-    onGuardada: () -> Unit,
     onVolver: () -> Unit
 ) {
     BackHandler(onBack = onVolver)
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var etapa by remember { mutableStateOf("") }
-    var medicion by remember { mutableStateOf<ResultadoMedicion?>(null) }
-    var midiendo by remember { mutableStateOf(false) }
+    val midiendo = medidor.midiendo
 
     Column(modifier = modifier.fillMaxSize()) {
         EncabezadoApp("Medir", "Subida, bajada, ping y jitter", calidad = calidad)
@@ -225,7 +247,6 @@ fun PantallaMedir(
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp),
-                enabled = !midiendo,
                 onClick = onVolver
             ) { Text("←  Volver", fontWeight = FontWeight.SemiBold) }
 
@@ -233,19 +254,7 @@ fun PantallaMedir(
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = FORMA_BOTON,
                 enabled = !midiendo,
-                onClick = {
-                    midiendo = true
-                    medicion = null
-                    // Las pruebas tardan unos 30 segundos, por eso se hacen "en segundo plano"
-                    scope.launch {
-                        val terminada = medirYEnviar(context) { etapa = it }
-                        medicion = terminada
-                        onCalidad(terminada.calidad)
-                        // Hay una medición nueva en el servidor: el historial y los gráficos se vuelven a leer
-                        if (terminada.exito) onGuardada()
-                        midiendo = false
-                    }
-                }
+                onClick = { medidor.medir() }
             ) {
                 Text(
                     if (midiendo) "Midiendo..." else "🚀  Medir y enviar al servidor",
@@ -254,12 +263,19 @@ fun PantallaMedir(
                 )
             }
 
-            val terminada = medicion
+            val terminada = medidor.resultado
+            if (!midiendo && terminada?.sinGuardar != null) {
+                FilledTonalButton(
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = FORMA_BOTON,
+                    onClick = { medidor.reintentarGuardado() }
+                ) { Text("🔁  Reintentar guardado", fontWeight = FontWeight.SemiBold) }
+            }
             when {
                 midiendo -> Tarjeta(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Midiendo tu conexión", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Marino)
-                        Text(etapa, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(medidor.etapa, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }

@@ -1,6 +1,7 @@
 package com.tfi.medidorconexion
 
 import com.google.gson.annotations.SerializedName
+import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
@@ -9,6 +10,7 @@ import retrofit2.http.POST
 import retrofit2.http.Query
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
 
 object Servidor {
     // Dirección del servidor, terminada en "/". Según dónde corra:
@@ -58,8 +60,16 @@ interface ApiServidor {
     suspend fun listarMediciones(@Query("dispositivo_id") dispositivoId: String): List<MedicionEnvio>
 }
 
+// Un servidor gratuito que estaba sin uso puede tardar cerca de un minuto en responder la primera vez;
+// con la espera por defecto (10 s) el historial daba error al abrir la app
+private val clienteApi = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(70, TimeUnit.SECONDS)
+    .build()
+
 private val api: ApiServidor = Retrofit.Builder()
     .baseUrl(Servidor.URL_BASE)
+    .client(clienteApi)
     .addConverterFactory(GsonConverterFactory.create())
     .build()
     .create(ApiServidor::class.java)
@@ -67,8 +77,11 @@ private val api: ApiServidor = Retrofit.Builder()
 // Solo trae las mediciones del celular con ese identificador, no las de los demás
 suspend fun obtenerHistorial(idDispositivo: String): List<MedicionEnvio> = api.listarMediciones(idDispositivo)
 
-// Arma el JSON con todo lo medido y lo envía al servidor (lanza excepción si falla)
-suspend fun enviarMedicion(
+// Envía una medición ya armada (lanza excepción si falla)
+suspend fun guardarMedicion(medicion: MedicionEnvio) = api.enviarMedicion(medicion)
+
+// Arma el JSON con todo lo medido
+fun crearMedicion(
     red: DatosRed,
     contexto: ContextoMedicion,
     ping: ResultadoPing,
@@ -76,30 +89,28 @@ suspend fun enviarMedicion(
     subidaMbps: Double,
     distanciaM: Double?,
     idDispositivo: String
-) {
+): MedicionEnvio {
     val esWifi = red.tipoConexion == "WIFI"
-    api.enviarMedicion(
-        MedicionEnvio(
-            fechaHora = OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
-            marca = contexto.marca,
-            modelo = contexto.modelo,
-            tipoConexion = red.tipoConexion,
-            latitud = contexto.latitud,
-            longitud = contexto.longitud,
-            descargaMbps = descargaMbps,
-            subidaMbps = subidaMbps,
-            pingMs = ping.promedioMs,
-            jitterMs = ping.jitterMs,
-            ssid = red.nombreRed.takeIf { esWifi },
-            banda = red.banda.takeIf { esWifi },
-            rssiDbm = red.rssiDbm.takeIf { esWifi },
-            enlaceMbps = red.velocidadEnlaceMbps.takeIf { esWifi },
-            distanciaM = distanciaM.takeIf { esWifi },
-            operador = red.operador,
-            redMovil = red.redMovil,
-            rsrpDbm = red.rsrpDbm,
-            snrDb = red.snrDb,
-            dispositivoId = idDispositivo
-        )
+    return MedicionEnvio(
+        fechaHora = OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
+        marca = contexto.marca,
+        modelo = contexto.modelo,
+        tipoConexion = red.tipoConexion,
+        latitud = contexto.latitud,
+        longitud = contexto.longitud,
+        descargaMbps = descargaMbps,
+        subidaMbps = subidaMbps,
+        pingMs = ping.promedioMs,
+        jitterMs = ping.jitterMs,
+        ssid = red.nombreRed.takeIf { esWifi },
+        banda = red.banda.takeIf { esWifi },
+        rssiDbm = red.rssiDbm.takeIf { esWifi },
+        enlaceMbps = red.velocidadEnlaceMbps.takeIf { esWifi },
+        distanciaM = distanciaM.takeIf { esWifi },
+        operador = red.operador,
+        redMovil = red.redMovil,
+        rsrpDbm = red.rsrpDbm,
+        snrDb = red.snrDb,
+        dispositivoId = idDispositivo
     )
 }

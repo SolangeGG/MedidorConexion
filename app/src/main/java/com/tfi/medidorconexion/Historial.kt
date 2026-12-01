@@ -140,9 +140,11 @@ fun PantallaHistorial(
             }
 
             when (val e = estado) {
-                is EstadoHistorial.Cargando -> item { Text("Cargando...") }
+                is EstadoHistorial.Cargando -> item {
+                    Text("Cargando... Si el servidor estaba sin uso, puede tardar hasta un minuto.")
+                }
                 is EstadoHistorial.Error -> item {
-                    Text("No se pudo leer el historial: ${e.mensaje}\n(¿está el servidor andando?)")
+                    Text("No se pudo leer el historial: ${e.mensaje}\nRevisá tu conexión y tocá \"Actualizar\".")
                 }
                 is EstadoHistorial.Listo ->
                     if (e.mediciones.isEmpty()) {

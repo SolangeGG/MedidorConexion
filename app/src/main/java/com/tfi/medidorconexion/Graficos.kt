@@ -72,7 +72,7 @@ fun PantallaGraficos(
             when (val e = estado) {
                 is EstadoHistorial.Cargando -> Text("Cargando...")
                 is EstadoHistorial.Error ->
-                    Text("No se pudo leer el historial: ${e.mensaje}\n(¿está el servidor andando?)")
+                    Text("No se pudo leer el historial: ${e.mensaje}\nRevisá tu conexión y tocá \"Actualizar\".")
                 is EstadoHistorial.Listo ->
                     if (e.mediciones.isEmpty()) {
                         Text("Todavía no hay mediciones de este dispositivo para graficar.")
