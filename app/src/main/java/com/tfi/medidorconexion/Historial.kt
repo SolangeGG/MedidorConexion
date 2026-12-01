@@ -154,7 +154,7 @@ fun PantallaHistorial(
                         }
                         item {
                             Text(
-                                text = "Mostrando ${visibles.size} de ${e.mediciones.size} mediciones.",
+                                text = "Mostrando ${visibles.size} de ${contarMediciones(e.mediciones.size)}.",
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

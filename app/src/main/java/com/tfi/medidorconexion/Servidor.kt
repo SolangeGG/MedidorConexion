@@ -15,6 +15,8 @@ object Servidor {
     //   emulador de Android Studio -> "http://10.0.2.2:3000/"  (10.0.2.2 es la PC que aloja el emulador)
     //   celular real con el servidor en la PC -> "http://IP-DE-LA-PC:3000/" (misma red Wi-Fi)
     //   servidor desplegado en Render -> "https://NOMBRE.onrender.com/"
+    // Android solo permite HTTPS: para las direcciones "http://" de arriba hay que agregar
+    // android:usesCleartextTraffic="true" en el AndroidManifest.xml mientras se prueba
     const val URL_BASE = "https://medidor-conexion.onrender.com/"
 }
 

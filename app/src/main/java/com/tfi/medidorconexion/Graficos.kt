@@ -131,7 +131,7 @@ private fun GraficosDe(mediciones: List<MedicionEnvio>) {
                 )
             )
             Text(
-                "${puntosDescarga.size} mediciones. Cuanto más a la derecha, mejor señal. " +
+                "${contarMediciones(puntosDescarga.size)}. Cuanto más a la derecha, mejor señal. " +
                     "El enlace es la velocidad que negocia el celular con el router; la descarga es la real.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -148,6 +148,15 @@ private fun GraficosDe(mediciones: List<MedicionEnvio>) {
     // 3. Wi-Fi contra datos móviles
     TarjetaGrafico("📊  Promedio: Wi-Fi contra datos móviles") {
         GraficoBarrasPorClave(mediciones) { if (it.tipoConexion == "WIFI") "Wi-Fi" else "Datos móviles" }
+    }
+
+    // 4. Datos móviles: 4G contra 5G, y entre operadores
+    val movil = mediciones.filter { it.tipoConexion == "MOVIL" }
+    TarjetaGrafico("📊  Promedio por tipo de red móvil (4G / 5G)") {
+        GraficoBarrasPorClave(movil) { it.redMovil }
+    }
+    TarjetaGrafico("📊  Promedio por operador móvil") {
+        GraficoBarrasPorClave(movil) { m -> m.operador?.takeIf { it.isNotBlank() } }
     }
 }
 

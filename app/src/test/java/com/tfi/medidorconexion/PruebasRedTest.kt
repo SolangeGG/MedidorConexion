@@ -51,6 +51,13 @@ class PruebasRedTest {
     }
 
     @Test
+    fun cantidadDeMediciones_enSingularOPlural() {
+        assertEquals("1 medición", contarMediciones(1))
+        assertEquals("0 mediciones", contarMediciones(0))
+        assertEquals("3 mediciones", contarMediciones(3))
+    }
+
+    @Test
     fun ping_unaSolaMuestra_jitterCero() {
         assertEquals(0.0, resumirPing(listOf(42.0)).jitterMs, 0.0)
     }

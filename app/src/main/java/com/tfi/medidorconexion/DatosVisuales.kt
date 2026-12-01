@@ -25,6 +25,9 @@ fun calcularPromedios(mediciones: List<MedicionEnvio>): Promedios? {
     )
 }
 
+// "1 medición" o "3 mediciones", según la cantidad
+fun contarMediciones(cantidad: Int): String = if (cantidad == 1) "1 medición" else "$cantidad mediciones"
+
 // Resumen de todas las mediciones: cantidad, promedios, señal Wi-Fi promedio y los mejores valores
 fun resumenDeMediciones(mediciones: List<MedicionEnvio>): List<DatoVisual> {
     val p = calcularPromedios(mediciones) ?: return emptyList()
